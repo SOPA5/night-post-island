@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>%TITLE%</title>
+    <meta name="description" content="%DESC%" />
+    <meta name="theme-color" content="#141a3c" />
+    <meta property="og:title" content="%TITLE%" />
+    <meta property="og:description" content="%DESC%" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='6' y='16' width='52' height='34' rx='3' fill='%23efe6d2' stroke='%232b2622' stroke-width='3'/><path d='M6 18l26 18 26-18' fill='none' stroke='%232b2622' stroke-width='3'/></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#plain" data-action="plain">일반 페이지로 보기</a>
+
+    <canvas id="scene" aria-hidden="true"></canvas>
+
+    <!-- 3D 화면 위에 겹치는 손그림 UI -->
+    <div id="ui" hidden>
+      <div id="labels" aria-hidden="true"></div>
+
+      <section id="entry" class="paper wobble" role="dialog" aria-modal="true" aria-labelledby="entry-title">
+        <p class="entry-kicker">밤바다 위 작은 섬의</p>
+        <h1 id="entry-title">소파의 우체국</h1>
+        <p class="entry-sub">소파 · AI로 일하는 법을 돕는 사람</p>
+        <p id="entry-status" class="entry-status" role="status">섬을 그리는 중…</p>
+        <div class="entry-buttons">
+          <button id="enter-quiet" class="btn btn-main" disabled>소리 없이 들어가기</button>
+          <button id="enter-sound" class="btn" disabled>소리 켜고 들어가기</button>
+          <button class="btn btn-link" data-action="plain">일반 페이지로 보기</button>
+        </div>
+      </section>
+
+      <div id="hud" hidden>
+        <div class="hud-left">
+          <button class="hud-btn" id="btn-sound" aria-pressed="false" title="소리">♪<span class="sr">소리 켜기</span></button>
+          <button class="hud-btn" id="btn-quality" title="그림 품질">품질 <b id="quality-name">보통</b></button>
+          <button class="hud-btn" id="btn-help" title="조작 방법" aria-expanded="false">?<span class="sr">조작 방법</span></button>
+          <button class="hud-btn" id="btn-lost" title="광장으로 돌아가기">길 잃었어요</button>
+          <button class="hud-btn" data-action="plain">일반 페이지</button>
+        </div>
+        <aside id="checklist" class="paper note" aria-live="polite" hidden></aside>
+        <p id="night-note" class="night-note" aria-live="polite"></p>
+      </div>
+
+      <section id="help" class="paper wobble" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+        <h2 id="help-title">조작 방법</h2>
+        <table>
+          <tr><th>걷기</th><td>W A S D 또는 방향키 · 휴대폰은 왼쪽 아래 조이스틱</td></tr>
+          <tr><th>달리기</th><td>Shift · 조이스틱을 끝까지</td></tr>
+          <tr><th>둘러보기</th><td>마우스나 손가락으로 화면 끌기</td></tr>
+          <tr><th>보기·배달</th><td>E 또는 Enter · 물건 누르기 · 오른쪽 아래 버튼</td></tr>
+          <tr><th>닫기</th><td>Esc · 닫기 버튼</td></tr>
+        </table>
+        <button class="btn btn-main" data-close>알겠어요</button>
+      </section>
+
+      <section id="panel" class="paper wobble" role="dialog" aria-modal="true" aria-labelledby="panel-title" hidden>
+        <p id="panel-kicker" class="panel-kicker"></p>
+        <h2 id="panel-title"></h2>
+        <div id="panel-body"></div>
+        <button class="btn btn-main" data-close>닫기</button>
+      </section>
+
+      <div id="talk" class="paper talk" hidden>
+        <p class="talk-name">집배원 소파</p>
+        <p id="talk-text" aria-live="polite"></p>
+        <button id="talk-next" class="btn">다음 ▶</button>
+      </div>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+      <div id="touch" hidden>
+        <div id="stick" aria-hidden="true"><div id="stick-knob"></div></div>
+        <button id="act" class="act" hidden>보기</button>
+      </div>
+    </div>
+
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <filter id="wobble-filter">
+        <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="3" result="n">
+          <animate attributeName="seed" values="1;2;3;4" dur="0.6s" repeatCount="indefinite" calcMode="discrete" />
+        </feTurbulence>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="3" />
+      </filter>
+    </svg>
+
+    <!-- 일반 페이지: 3D와 같은 content.js 내용. 3D가 켜지면 화면에서 숨지만 화면 낭독기는 읽는다. -->
+    <main id="plain" class="plain" tabindex="-1">
+      <div class="plain-bar">
+        <button class="btn" id="back-3d" hidden>3D 섬으로 돌아가기</button>
+      </div>
+      <!--PLAIN-->
+      <noscript><p class="plain-meta">자바스크립트가 꺼져 있어 3D 섬 대신 글로 보여 드려요.</p></noscript>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
