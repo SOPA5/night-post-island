@@ -22,9 +22,51 @@ if (touch) document.body.classList.add('touch');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('still');
 if (reducedMotion) document.body.classList.add('reduced');
 
+// 품질 3단계: 해상도 상한 · 그림자 · 입자
+const QUALITY = {
+  low: { name: '낮음', ratio: 1, shadow: false, particles: false },
+  mid: { name: '보통', ratio: 1.5, shadow: false, particles: true },
+  high: { name: '높음', ratio: 2, shadow: true, particles: true },
+};
+const QKEY = 'night-post-island:quality';
+const savedQuality = (() => { try { return localStorage.getItem(QKEY); } catch { return null; } })();
+const autoQuality = () => (touch || (navigator.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'mid');
+
+// ---------- 일반 페이지 ↔ 3D ----------
+const view = { renderer: null, loop: null, input: null, ui: null };
+function showPlain(note) {
+  document.body.classList.remove('mode-3d');
+  document.body.classList.add('mode-plain');
+  $('ui').hidden = true;
+  view.renderer?.setAnimationLoop(null); // 3D를 멈춰 배터리·자원 아끼기
+  view.input?.setEnabled(false);
+  $('back-3d').hidden = !(state.ready || params.has('plain'));
+  if (note) {
+    let p = $('plain-note');
+    if (!p) { p = document.createElement('p'); p.id = 'plain-note'; p.className = 'plain-meta'; $('plain').querySelector('.plain-bar').after(p); }
+    p.textContent = note;
+  }
+  state.mode = 'plain';
+  scrollTo(0, 0);
+  $('plain').focus({ preventScroll: true });
+}
+function show3D() {
+  if (params.has('plain')) { location.search = ''; return; }
+  document.body.classList.add('mode-3d');
+  document.body.classList.remove('mode-plain');
+  $('ui').hidden = false;
+  view.renderer?.setAnimationLoop(view.loop);
+  view.input?.setEnabled(state.entered && !view.ui?.isOpen);
+  state.mode = '3d';
+  $('scene').focus?.();
+}
+document.querySelectorAll('[data-action="plain"]').forEach((el) => el.addEventListener('click', (e) => { e.preventDefault(); showPlain(); }));
+$('back-3d').addEventListener('click', show3D);
+
 async function start3D() {
   document.body.classList.add('mode-3d');
   $('ui').hidden = false;
+  state.mode = '3d';
   const quest = createQuest();
   const visit = quest.visit();
   const weather = WEATHERS.includes(params.get('weather')) ? params.get('weather') : pickWeather(quest.saved.lastWeather);
@@ -39,9 +81,12 @@ async function start3D() {
   const canvas = $('scene');
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: params.has('webgl') });
   await renderer.init();
+  view.renderer = renderer;
   state.backend = renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl';
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.shadowMap.enabled = true;
   renderer.setSize(innerWidth, innerHeight);
+  let quality = QUALITY[params.get('q')] ? params.get('q') : QUALITY[savedQuality] ? savedQuality : autoQuality();
+  let userPickedQuality = !!savedQuality || params.has('q');
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1000);
@@ -49,8 +94,19 @@ async function start3D() {
   camera.lookAt(0, 0, 10);
 
   const phase = moonPhase();
-  const sky = createSky(scene, { phase, weather, quality: 'mid', reducedMotion });
-  const env = buildEnvironment(scene, { moonIllum: sky.illum, moonDir: sky.moonDir, quality: 'mid' });
+  const sky = createSky(scene, { phase, weather, quality, reducedMotion });
+  const env = buildEnvironment(scene, { moonIllum: sky.illum, moonDir: sky.moonDir, quality });
+  function applyQuality(q) {
+    quality = q;
+    const Q = QUALITY[q];
+    renderer.setPixelRatio(Math.min(devicePixelRatio, Q.ratio));
+    renderer.setSize(innerWidth, innerHeight);
+    env.moonLight.castShadow = Q.shadow;
+    sky.setParticles(Q.particles);
+    $('quality-name').textContent = Q.name;
+    state.quality = q;
+  }
+  applyQuality(quality);
   state.weather = weather;
   state.moon = moonName(phase);
 
@@ -66,12 +122,14 @@ async function start3D() {
   const player = createPlayer(scene, physics, camera, SPAWN);
   const input = createInput(canvas, $('stick'), $('stick-knob'));
   input.setEnabled(false);
+  view.input = input;
   const guides = createGuides(scene, { touch, reducedMotion, spawn: SPAWN });
   const markers = createMarkers(scene, places.items, { reducedMotion });
   const flight = createEnvelopeFlight(scene);
   const boat = createPaperBoat(scene, SPAWN.x - 3.6, SPAWN.z - 2);
   const audio = createAudio();
   const ui = createUI({ onOpenChange: (open) => input.setEnabled(!open && state.entered) });
+  view.ui = ui;
 
   // ---------- 업적·배달 목록 ----------
   function unlock(id) {
@@ -224,6 +282,13 @@ async function start3D() {
   $('enter-quiet').onclick = () => enter(false);
   $('enter-sound').onclick = () => enter(true);
   $('btn-sound').onclick = () => setSound(!audio.on);
+  $('btn-quality').onclick = () => {
+    const order = ['low', 'mid', 'high'];
+    applyQuality(order[(order.indexOf(quality) + 1) % 3]);
+    userPickedQuality = true;
+    try { localStorage.setItem(QKEY, quality); } catch { /* 저장 불가 */ }
+    ui.toast(`그림 품질: ${QUALITY[quality].name}`);
+  };
   $('btn-lost').onclick = () => player.teleport(PLAZA.x, PLAZA.z + 2);
   $('btn-help').onclick = () => {
     const list = Object.entries(ACHIEVEMENTS).map(([k, v]) => `${quest.saved.achievements[k] ? '★' : '☆'} ${v}`).join(' · ');
@@ -250,14 +315,24 @@ async function start3D() {
   }
 
   // ---------- 매 프레임 ----------
-  let last = performance.now(), t = 0, idleTime = 0, stepTimer = 0, wraps = 0;
+  let last = performance.now(), t = 0, idleTime = 0, stepTimer = 0, wraps = 0, slowTime = 0;
   const gullPos = new THREE.Vector3();
-  renderer.setAnimationLoop(() => {
+  view.loop = () => {
     const now = performance.now();
-    const dt = Math.min((now - last) / 1000, 0.1);
+    const raw = (now - last) / 1000;
+    const dt = Math.min(raw, 0.1);
     last = now;
     t += dt;
     state.fps = state.fps ? state.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05 : 30;
+    // 계속 느리면(초당 22프레임 미만이 5초) 품질을 한 단계 자동으로 낮춘다. 직접 고른 품질은 존중
+    if (state.entered && !userPickedQuality && quality !== 'low' && raw < 1) {
+      slowTime = state.fps < 22 ? slowTime + dt : 0;
+      if (slowTime > 5) {
+        applyQuality(quality === 'high' ? 'mid' : 'low');
+        slowTime = 0;
+        ui.toast(`화면이 느려서 품질을 '${QUALITY[quality].name}'으로 낮췄어요`);
+      }
+    }
 
     const axis = input.axis();
     const carry = quest.night.hasLetters && !quest.allDelivered;
@@ -315,21 +390,29 @@ async function start3D() {
     const deliverable = (it) => it.letter && quest.canDeliver(it.letter);
     ui.labels(places.items, camera, ui.isOpen ? null : nearest, { touch, letterFor: deliverable });
     $('act').hidden = !nearest || ui.isOpen;
+    if (touch) $('touch').hidden = !state.entered || ui.isOpen; // 창이 열리면 조이스틱이 버튼을 가리지 않게
     if (nearest) $('act').textContent = deliverable(nearest) ? '배달' : nearest.kind === 'npc' ? '말 걸기' : '보기';
 
     state.player = { x: player.pos.x, y: player.pos.y, z: player.pos.z };
     env.update(t, reducedMotion);
     sky.update(t, camera);
     renderer.render(scene, camera);
-  });
+  };
+  state.ready = true;
+  if (state.mode === 'plain') $('back-3d').hidden = false; // 로딩 중에 일반 페이지로 간 경우
+  else renderer.setAnimationLoop(view.loop);
 
   $('entry-status').textContent = `${state.moon} · ${WEATHER_NAMES[weather]}. 준비됐어요.`;
   $('enter-quiet').disabled = $('enter-sound').disabled = false;
-  state.ready = true;
+  $(quest.saved.sound ? 'enter-sound' : 'enter-quiet').focus({ preventScroll: true });
 }
 
-start3D().catch((err) => {
-  console.error(err);
-  document.body.classList.remove('mode-3d');
-  $('ui').hidden = true;
-});
+if (params.has('plain')) {
+  showPlain();
+} else {
+  start3D().catch((err) => {
+    console.error(err);
+    showPlain('이 기기에서는 3D 섬을 켤 수 없어서 같은 내용을 글로 보여 드려요.');
+    $('back-3d').hidden = true;
+  });
+}

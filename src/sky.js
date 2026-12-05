@@ -110,7 +110,7 @@ export function createSky(scene, { phase, weather, quality, reducedMotion }) {
   else scene.fog = new THREE.Fog('#141a3c', 140, 420);
 
   let fireflies = null;
-  if (weather === 'fireflies' && quality !== 'low') {
+  if (weather === 'fireflies') {
     const n = reducedMotion ? 30 : 120;
     const pos = new Float32Array(n * 3);
     const base = [];
@@ -132,6 +132,8 @@ export function createSky(scene, { phase, weather, quality, reducedMotion }) {
   return {
     moonDir,
     illum,
+    // 품질 '낮음'이면 반딧불이를 끈다
+    setParticles(on) { if (fireflies) fireflies.visible = on; },
     update(t, camera) {
       dome.position.copy(camera.position);
       moon.position.copy(camera.position).addScaledVector(moonDir, 380);

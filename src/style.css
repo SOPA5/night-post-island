@@ -168,6 +168,13 @@ body.reduced .wobble { filter: none; }
   body.touch .talk { bottom: 170px; }
   body.touch .night-note { display: none; }
 }
+/* 가로 휴대폰: 체크리스트를 작게, HUD 아래·행동 버튼 위로 */
+@media (max-height: 500px) {
+  #checklist { top: 62px; width: min(260px, 34vw); font-size: 14px; padding: 6px 10px; max-height: calc(100dvh - 190px); overflow: auto; }
+  #checklist h2 { font-size: 16px; }
+  .hud-btn { font-size: 15px; min-height: 36px; }
+  body.touch .night-note { display: none; }
+}
 
 /* ---------- 일반 페이지 ---------- */
 .plain {

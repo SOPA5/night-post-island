@@ -194,6 +194,101 @@ const scenarios = {
     ok('오류 없음', errors.length === 0, errors.join(' | '));
     await browser.close();
   },
+  async access() {
+    // 1) 스크립트 없이도 읽히는 HTML
+    const html = await (await fetch(base)).text();
+    ok('HTML에 일반 페이지 내용이 미리 들어 있음', html.includes('대표 프로젝트') && html.includes('github.com/SOPA5') && !html.includes('<!--PLAIN-->'));
+    // 2) 입장 화면 → 일반 페이지 → 3D로 돌아가기
+    let { browser, page, errors } = await open(base + '?webgl');
+    await waitReady(page);
+    await page.click('#entry [data-action="plain"]');
+    await sleep(300);
+    let s = await page.evaluate(() => ({ mode: window.__game.mode, plainVisible: getComputedStyle(document.getElementById('plain')).width !== '1px', canvas: getComputedStyle(document.getElementById('scene')).display, links: document.querySelectorAll('#plain a[href^="http"]').length }));
+    ok('일반 페이지로 전환', s.mode === 'plain' && s.plainVisible && s.canvas === 'none', JSON.stringify(s));
+    ok('일반 페이지에 실제 링크', s.links >= 2, `${s.links}개`);
+    await shot(page, 'plain');
+    await page.click('#back-3d');
+    await sleep(300);
+    ok('3D로 돌아오기', (await page.evaluate(() => window.__game.mode)) === '3d');
+    // 3) 품질 3단계 + 소리 켜기
+    await enter(page);
+    const qs = [];
+    for (let i = 0; i < 3; i++) { await page.click('#btn-quality'); await sleep(500); qs.push(await page.evaluate(() => window.__game.quality)); }
+    ok('품질 3단계 순환', new Set(qs).size === 3, qs.join('→'));
+    await page.evaluate(() => window.__game.teleport(0, 12));
+    if (qs.includes('high')) { while ((await page.evaluate(() => window.__game.quality)) !== 'high') await page.click('#btn-quality'); }
+    await sleep(800);
+    await shot(page, 'quality-high');
+    await page.click('#btn-sound');
+    await sleep(300);
+    ok('소리 켜기 버튼', (await page.getAttribute('#btn-sound', 'aria-pressed')) === 'true');
+    ok('오류 없음(데스크톱)', errors.length === 0, errors.join(' | '));
+    await browser.close();
+
+    // 4) ?plain 은 3D를 아예 불러오지 않음
+    ({ browser, page, errors } = await open(base + '?plain'));
+    await sleep(800);
+    s = await page.evaluate(() => ({ mode: window.__game.mode, backend: window.__game.backend }));
+    ok('?plain 은 3D 없이 글만', s.mode === 'plain' && !s.backend, JSON.stringify(s));
+    await browser.close();
+
+    // 5) 움직임 줄이기
+    ({ browser, page, errors } = await open(base + '?webgl', { ctx: { reducedMotion: 'reduce' } }));
+    await waitReady(page);
+    await enter(page);
+    await page.evaluate(() => window.__game.teleport(3.4, 36));
+    await sleep(500);
+    await page.keyboard.press('e');
+    await sleep(300);
+    s = await page.evaluate(() => ({ reduced: document.body.classList.contains('reduced'), filter: getComputedStyle(document.getElementById('panel')).filter }));
+    ok('움직임 줄이기: 흔들림 효과 끔', s.reduced && s.filter === 'none', JSON.stringify(s));
+    ok('오류 없음(움직임 줄이기)', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  },
+  async mobile() {
+    const { browser, page, errors } = await open(base + '?webgl', { mobile: true });
+    await waitReady(page);
+    await shot(page, 'entry');
+    await page.tap('#enter-quiet');
+    await sleep(600);
+    const vis = await page.evaluate(() => ({ touch: !document.getElementById('touch').hidden, stick: document.getElementById('stick').getBoundingClientRect().width }));
+    ok('휴대폰: 조이스틱 보임', vis.touch && vis.stick > 80, JSON.stringify(vis));
+    await sleep(3500);
+    await shot(page, 'start');
+    // 조이스틱을 위로 끌어 걷기
+    const g0 = await game(page);
+    const r = await page.evaluate(() => { const b = document.getElementById('stick').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+    const cdp = await page.context().newCDPSession(page);
+    const touchAt = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+    await touchAt('touchStart', r.x, r.y);
+    for (let i = 1; i <= 6; i++) { await touchAt('touchMove', r.x, r.y - i * 8); await sleep(30); }
+    await sleep(1500);
+    await touchAt('touchEnd');
+    const g1 = await game(page);
+    ok('휴대폰: 조이스틱으로 걷기', g1.player.z < g0.player.z - 2, `${g0.player.z.toFixed(1)} → ${g1.player.z.toFixed(1)}`);
+    // 소파 앞에서 "말 걸기" 버튼
+    await page.evaluate(() => window.__game.teleport(2.6, 30.4));
+    await sleep(800);
+    const act = await page.evaluate(() => ({ hidden: document.getElementById('act').hidden, text: document.getElementById('act').textContent }));
+    ok('휴대폰: 말 걸기 버튼', !act.hidden && act.text === '말 걸기', JSON.stringify(act));
+    await page.tap('#act');
+    await sleep(400);
+    ok('휴대폰: 대화 상자 열림', await page.evaluate(() => !document.getElementById('talk').hidden));
+    await shot(page, 'talk');
+    for (let i = 0; i < 3; i++) { await page.tap('#talk-next'); await sleep(250); }
+    await page.evaluate(() => window.__game.teleport(19.9, -5.6));
+    await sleep(800);
+    await page.tap('#act');
+    await sleep(1300);
+    ok('휴대폰: 배달 버튼으로 배달', (await page.evaluate(() => window.__game.quest().delivered)).includes('cabins'));
+    await shot(page, 'panel');
+    await page.tap('#panel [data-close]');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await sleep(800);
+    await shot(page, 'landscape');
+    ok('오류 없음(휴대폰)', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  },
 };
 
 await scenarios[scenario]();

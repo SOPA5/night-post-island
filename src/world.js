@@ -95,19 +95,19 @@ export function buildEnvironment(scene, { moonIllum = 0.5, moonDir, quality }) {
   const moonLight = new THREE.DirectionalLight('#c7d6ff', 0.35 + moonIllum * 0.75);
   moonLight.position.copy(moonDir).multiplyScalar(60);
   moonLight.target.position.set(0, 0, 0);
-  if (quality === 'high') {
-    moonLight.castShadow = true;
-    moonLight.shadow.mapSize.set(2048, 2048);
-    const s = moonLight.shadow.camera;
-    s.left = s.bottom = -45;
-    s.right = s.top = 45;
-    s.near = 1;
-    s.far = 160;
-  }
+  // 그림자는 품질 '높음'에서만(품질을 바꾸면 켜고 끔)
+  moonLight.castShadow = quality === 'high';
+  moonLight.shadow.mapSize.set(2048, 2048);
+  const s = moonLight.shadow.camera;
+  s.left = s.bottom = -45;
+  s.right = s.top = 45;
+  s.near = 1;
+  s.far = 160;
   scene.add(moonLight, moonLight.target);
 
   return {
     sea,
+    moonLight,
     update(t, reducedMotion) {
       if (!reducedMotion) waterTex.offset.set(Math.sin(t * 0.05) * 0.4, t * 0.02);
     },
