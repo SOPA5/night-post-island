@@ -50,4 +50,22 @@ assert.ok(moonIllumination(moonPhase(new Date(Date.UTC(2026, 0, 18, 19, 52)))) <
 // 날씨는 직전과 겹치지 않음
 for (const last of WEATHERS) for (let i = 0; i < 20; i++) assert.notEqual(pickWeather(last), last);
 
+// 해: 서울 하지 남중 고도 ≈ 76°, 동지 ≈ 29°, 정오 무렵 정남
+const { sunPosition, moonPosition, seoulDate } = await import('../src/sky-math.js');
+const maxAlt = (y, m, d) => {
+  let best = { alt: -90 };
+  for (let min = 0; min < 1440; min += 2) { const p = sunPosition(new Date(Date.UTC(y, m, d, 0, min) - 9 * 3600000)); if (p.alt > best.alt) best = p; }
+  return best;
+};
+const summer = maxAlt(2026, 5, 21), winter = maxAlt(2026, 11, 21);
+assert.ok(Math.abs(summer.alt - 75.9) < 1, `하지 ${summer.alt}`);
+assert.ok(Math.abs(winter.alt - 29) < 1, `동지 ${winter.alt}`);
+assert.ok(Math.abs(summer.az - 180) < 3, `남중 방위 ${summer.az}`);
+assert.ok(sunPosition(new Date(Date.UTC(2026, 5, 21, 15))).alt < -20, '자정엔 해가 지평선 아래');
+// 달: 2026-01-03 보름, 서울 자정 무렵 남쪽 하늘 높이
+const fm = moonPosition(new Date(Date.UTC(2026, 0, 3, 15, 30)));
+assert.ok(fm.alt > 60 && Math.abs(fm.az - 180) < 30, `보름달 ${JSON.stringify(fm)}`);
+// ?t=18:30 → 서울 18:30 = UTC 09:30
+assert.equal(seoulDate('18:30', new Date(Date.UTC(2026, 11, 6, 3))).toISOString(), '2026-12-06T09:30:00.000Z');
+
 console.log('logic tests: all passed');

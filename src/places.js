@@ -6,7 +6,8 @@ const face = (x, z, tx = PLAZA.x, tz = PLAZA.z) => Math.atan2(tx - x, tz - z); /
 
 export const LAYOUT = {
   postOffice: { x: 0, z: 22, w: 9, d: 6, rot: 0 },
-  sopa: { x: 2.6, z: 28 },
+  sopa: { x: 2.6, z: 25.6 }, // 우체국 창구(소파는 창구 안에 있다)
+  phone: { x: -6.4, z: 26.5, rot: Math.PI / 2 },
   lighthouse: { x: -21, z: -15, r: 2.6 },
   cabins: [
     { x: 17, z: 3, w: 5, d: 4.2 },
@@ -32,5 +33,4 @@ export function addColliders(physics) {
   physics.box(L.cart.x, 0.6, L.cart.z, L.cart.w / 2, 0.6, L.cart.d / 2, L.cart.rot);
   physics.box(L.mailbox.x, 0.8, L.mailbox.z, 0.4, 0.8, 0.4);
   physics.cylinder(L.signpost.x, 1.4, L.signpost.z, 1.4, L.signpost.r);
-  physics.cylinder(L.sopa.x, 0.9, L.sopa.z, 0.9, 0.35);
 }

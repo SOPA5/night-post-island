@@ -5,3 +5,4 @@ dist
 e2e/shots
 vite.log
 .vercel
+.cache

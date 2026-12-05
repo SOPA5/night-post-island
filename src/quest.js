@@ -4,8 +4,8 @@ export const ACHIEVEMENTS = {
   firstStep: '첫 발자국',
   gotLetters: '편지 받기',
   firstDelivery: '첫 배달',
-  allDelivered: '오늘 밤 배달 끝',
-  seagull: '갈매기와 인사',
+  allDelivered: '오늘 배달 끝',
+  payphone: '공중전화 걸어 보기',
   endlessPier: '끝나지 않는 잔교',
 };
 const KEY = 'night-post-island:v1';

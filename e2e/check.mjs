@@ -124,7 +124,7 @@ const scenarios = {
     let q = await page.evaluate(() => window.__game.quest());
     ok('첫 발자국 업적', q.achievements.includes('firstStep'));
     // 소파에게 편지 받기
-    await page.evaluate(() => window.__game.teleport(2.6, 30.4));
+    await page.evaluate(() => window.__game.teleport(2.6, 27.4));
     await sleep(800);
     ok('소파 가까이', (await game(page)).nearest === 'npc');
     await page.keyboard.press('e');
@@ -153,7 +153,7 @@ const scenarios = {
     }
     ok('첫 배달 업적', q.achievements.includes('firstDelivery'));
     // 우체국으로 돌아가 엔딩
-    await page.evaluate(() => window.__game.teleport(2.6, 30.4));
+    await page.evaluate(() => window.__game.teleport(2.6, 27.4));
     await sleep(700);
     await page.keyboard.press('e');
     for (let i = 0; i < 2; i++) { await sleep(300); await page.keyboard.press('e'); }
@@ -164,8 +164,8 @@ const scenarios = {
     await page.keyboard.press('Escape');
     q = await page.evaluate(() => window.__game.quest());
     ok('배달 끝 업적', q.ended && q.achievements.includes('allDelivered'));
-    // 갈매기
-    await page.evaluate(() => window.__game.interact('seagull'));
+    // 공중전화
+    await page.evaluate(() => window.__game.interact('payphone'));
     await sleep(300);
     // 끝나지 않는 잔교: 동쪽으로 달리기
     await page.evaluate(() => { window.__game.teleport(36, 10); window.__game.setYaw(-Math.PI / 2); });
@@ -176,7 +176,7 @@ const scenarios = {
     const g = await game(page);
     q = await page.evaluate(() => window.__game.quest());
     ok('잔교를 계속 걸어도 잔교 위', g.player.x < 64 && g.player.x > 35 && Math.abs(g.player.z - 10) < 1.6, `x=${g.player.x.toFixed(1)} z=${g.player.z.toFixed(1)}`);
-    ok('갈매기·잔교 업적', q.achievements.includes('seagull') && q.achievements.includes('endlessPier'), q.achievements.join(','));
+    ok('공중전화·잔교 업적', q.achievements.includes('payphone') && q.achievements.includes('endlessPier'), q.achievements.join(','));
     // 다시 방문: 답장
     const before = q.visits;
     await page.reload();
@@ -267,7 +267,7 @@ const scenarios = {
     const g1 = await game(page);
     ok('휴대폰: 조이스틱으로 걷기', g1.player.z < g0.player.z - 2, `${g0.player.z.toFixed(1)} → ${g1.player.z.toFixed(1)}`);
     // 소파 앞에서 "말 걸기" 버튼
-    await page.evaluate(() => window.__game.teleport(2.6, 30.4));
+    await page.evaluate(() => window.__game.teleport(2.6, 27.4));
     await sleep(800);
     const act = await page.evaluate(() => ({ hidden: document.getElementById('act').hidden, text: document.getElementById('act').textContent }));
     ok('휴대폰: 말 걸기 버튼', !act.hidden && act.text === '말 걸기', JSON.stringify(act));

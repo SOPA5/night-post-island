@@ -1,151 +1,192 @@
-// 밤하늘: 실제 날짜로 계산한 달 모양, 방문마다 바뀌는 날씨(맑음·안개·반딧불이).
+// 서울 실제 시각의 하늘: 물리 기반 하늘(SkyMesh) + 그 하늘로 만든 반사광,
+// 해 또는 달이 비추는 방향광(그림자), 밤엔 별·달, 날씨(맑음·바다 안개·반딧불이).
 import * as THREE from 'three/webgpu';
-import { canvasTexture, mulberry32 } from './textures.js';
+import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
+import { mulberry32 } from './textures.js';
+import { moonIllumination, moonPhase, moonPosition, sunPosition, skyDir } from './sky-math.js';
 
-import { moonIllumination } from './sky-math.js';
 export * from './sky-math.js';
 
-function drawMoon(phase) {
-  return canvasTexture(256, 256, (g, w) => {
-    const R = w * 0.42, c = w / 2;
-    g.clearRect(0, 0, w, w);
-    // 은은한 빛무리
-    const halo = g.createRadialGradient(c, c, R * 0.8, c, c, w / 2);
-    halo.addColorStop(0, 'rgba(255,240,200,0.35)');
-    halo.addColorStop(1, 'rgba(255,240,200,0)');
-    g.fillStyle = halo;
-    g.fillRect(0, 0, w, w);
-    // 어두운 원판
-    g.fillStyle = 'rgba(60,70,110,0.55)';
-    g.beginPath();
-    g.arc(c, c, R, 0, Math.PI * 2);
-    g.fill();
-    // 밝은 부분: 반원 + 타원(위상에 따라)
-    const waxing = phase < 0.5;
-    const k = Math.cos(phase * Math.PI * 2); // 1 삭 → -1 보름
-    g.fillStyle = '#fff3cf';
-    g.beginPath();
-    g.arc(c, c, R, -Math.PI / 2, Math.PI / 2, !waxing);
-    g.ellipse(c, c, Math.abs(k) * R, R, 0, Math.PI / 2, -Math.PI / 2, (k > 0) === waxing);
-    g.fill();
-    // 손그림 테두리
-    g.strokeStyle = 'rgba(40,36,30,0.6)';
-    g.lineWidth = 3;
-    g.beginPath();
-    g.arc(c + 1, c - 1, R, 0, Math.PI * 2);
-    g.stroke();
-  });
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// 실제 달처럼 보이는 원판(바다·고원 무늬 + 위상 그림자)
+function moonTexture(phase) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d'), R = 118, m = 128;
+  const r = mulberry32(9);
+  g.fillStyle = '#d9d6cc';
+  g.beginPath(); g.arc(m, m, R, 0, Math.PI * 2); g.fill();
+  g.save(); g.clip();
+  for (let i = 0; i < 26; i++) {
+    g.fillStyle = `rgba(120,118,112,${0.15 + r() * 0.3})`;
+    g.beginPath(); g.arc(m + (r() - 0.5) * 180, m + (r() - 0.5) * 180, 10 + r() * 34, 0, Math.PI * 2); g.fill();
+  }
+  // 위상: 어두운 쪽을 덮는다
+  const waxing = phase < 0.5, k = Math.cos(phase * Math.PI * 2);
+  g.fillStyle = 'rgba(8,10,18,0.94)';
+  g.beginPath();
+  g.arc(m, m, R + 1, -Math.PI / 2, Math.PI / 2, waxing);
+  g.ellipse(m, m, Math.abs(k) * (R + 1), R + 1, 0, Math.PI / 2, -Math.PI / 2, (k < 0) === waxing);
+  g.fill();
+  g.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
-function drawSkyGradient(starCount, seed) {
-  return canvasTexture(64, 512, (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, 0, h);
-    grd.addColorStop(0, '#0c1030');
-    grd.addColorStop(0.45, '#1d2453');
-    grd.addColorStop(0.5, '#3b3f72');
-    grd.addColorStop(0.53, '#141a3c');
-    grd.addColorStop(1, '#0a0d24');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, w, h);
-    const r = mulberry32(seed);
-    for (let i = 0; i < starCount; i++) {
-      g.fillStyle = `rgba(255,245,220,${0.4 + r() * 0.6})`;
-      g.fillRect(r() * w, r() * h * 0.46, 1, 1);
-    }
-  });
-}
-
-export function createSky(scene, { phase, weather, quality, reducedMotion }) {
-  const illum = moonIllumination(phase);
+export function createSky(scene, renderer, { weather, reducedMotion, date = new Date() }) {
   const group = new THREE.Group();
   scene.add(group);
 
-  // 하늘 돔
-  const skyTex = drawSkyGradient(weather === 'clear' ? 260 : 90, 7);
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(450, 32, 16),
-    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false }),
-  );
-  group.add(dome);
+  // 하늘
+  const sky = new SkyMesh();
+  sky.scale.setScalar(1800);
+  sky.cloudCoverage.value = weather === 'fog' ? 0.65 : 0.35;
+  sky.cloudDensity.value = 0.45;
+  group.add(sky);
+  // 반사광용 작은 하늘(같은 해 위치)
+  const envScene = new THREE.Scene();
+  const envSky = new SkyMesh();
+  envSky.scale.setScalar(50);
+  envSky.showSunDisc.value = 0;
+  envScene.add(envSky);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let envRT = null;
+
+  // 별
+  const N = 1400, starPos = new Float32Array(N * 3), rs = mulberry32(21);
+  for (let i = 0; i < N; i++) {
+    const a = rs() * Math.PI * 2, y = rs() * 0.98 + 0.02, h = Math.sqrt(1 - y * y);
+    starPos.set([Math.cos(a) * h * 1500, y * 1500, Math.sin(a) * h * 1500], i * 3);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const starMat = new THREE.PointsMaterial({ color: '#fff8e8', size: 1.6, sizeAttenuation: false, transparent: true, depthWrite: false, fog: false });
+  const stars = new THREE.Points(starGeo, starMat);
+  group.add(stars);
 
   // 달
-  const moonDir = new THREE.Vector3(-0.35, 0.42, -1).normalize();
+  const phase = moonPhase(date);
+  const illum = moonIllumination(phase);
   const moon = new THREE.Mesh(
-    new THREE.PlaneGeometry(60, 60),
-    new THREE.MeshBasicMaterial({ map: drawMoon(phase), transparent: true, fog: false, depthWrite: false }),
+    new THREE.PlaneGeometry(70, 70),
+    new THREE.MeshBasicMaterial({ map: moonTexture(phase), transparent: true, depthWrite: false, fog: false, toneMapped: false }),
   );
-  moon.position.copy(moonDir).multiplyScalar(380);
   group.add(moon);
 
-  // 바다 위 달빛 길 (밝기 = 달 모양)
-  const pathTex = canvasTexture(64, 256, (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, 0, h);
-    grd.addColorStop(0, 'rgba(255,236,180,0)');
-    grd.addColorStop(0.3, 'rgba(255,236,180,0.5)');
-    grd.addColorStop(1, 'rgba(255,236,180,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, w, h);
-    const r = mulberry32(3);
-    g.fillStyle = 'rgba(10,14,40,0.6)';
-    for (let i = 0; i < 160; i++) g.fillRect(r() * w, r() * h, 6 + r() * 20, 2);
-  });
-  const moonPath = new THREE.Mesh(
-    new THREE.PlaneGeometry(26, 300),
-    new THREE.MeshBasicMaterial({
-      map: pathTex,
-      transparent: true,
-      opacity: 0.25 + illum * 0.6,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      fog: false,
-    }),
-  );
-  moonPath.rotation.x = -Math.PI / 2;
-  moonPath.rotation.z = Math.atan2(moonDir.x, -moonDir.z);
-  moonPath.position.set(moonDir.x * 170, -0.55, moonDir.z * 170);
-  group.add(moonPath);
+  // 빛: 하늘빛(반구) + 해/달 방향광
+  const hemi = new THREE.HemisphereLight('#cfe0ff', '#5a4b3a', 0.4);
+  scene.add(hemi);
+  const light = new THREE.DirectionalLight('#fff1d6', 3);
+  light.shadow.bias = -0.0004;
+  light.shadow.normalBias = 0.03;
+  light.shadow.radius = 3;
+  const sc = light.shadow.camera;
+  sc.left = sc.bottom = -48; sc.right = sc.top = 48; sc.near = 1; sc.far = 260;
+  scene.add(light, light.target);
 
-  // 날씨
-  if (weather === 'fog') scene.fog = new THREE.Fog('#2a3160', 25, 120);
-  else scene.fog = new THREE.Fog('#141a3c', 140, 420);
-
+  // 반딧불이(밤에만)
   let fireflies = null;
   if (weather === 'fireflies') {
-    const n = reducedMotion ? 30 : 120;
-    const pos = new Float32Array(n * 3);
-    const base = [];
-    const r = mulberry32(11);
-    for (let i = 0; i < n; i++) {
-      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 34;
-      base.push([Math.cos(a) * d, 0.6 + r() * 3, Math.sin(a) * d, r() * 10]);
-    }
+    const n = reducedMotion ? 30 : 110, pos = new Float32Array(n * 3), base = [], r = mulberry32(11);
+    for (let i = 0; i < n; i++) { const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 33; base.push([Math.cos(a) * d, 0.5 + r() * 2.5, Math.sin(a) * d, r() * 10]); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    fireflies = new THREE.Points(
-      geo,
-      new THREE.PointsMaterial({ color: '#ffe68a', size: 0.22, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }),
-    );
+    fireflies = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#d9ff7a', size: 0.09, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
     fireflies.userData.base = base;
     group.add(fireflies);
   }
 
+  const nightSky = new THREE.Color('#0a1222');
+  const state = { sunAlt: 0, moonAlt: 0, night: 0, sunDir: new THREE.Vector3(), moonDir: new THREE.Vector3(), date };
+  const lightDir = new THREE.Vector3(0, 1, 0);
+  let shadowsOn = false;
+
+  function setTime(d) {
+    state.date = d;
+    const sp = sunPosition(d), mp = moonPosition(d);
+    state.sunAlt = sp.alt;
+    state.moonAlt = mp.alt;
+    state.sunDir.set(...skyDir(sp));
+    state.moonDir.set(...skyDir(mp));
+    const day = smooth(-6, 6, sp.alt); // 0 밤 ~ 1 낮
+    state.night = 1 - day;
+    sky.sunPosition.value.copy(state.sunDir);
+    envSky.sunPosition.value.copy(state.sunDir);
+    // 노을빛: 해가 낮을수록 대기가 탁하고 붉게
+    const low = 1 - smooth(0, 25, sp.alt);
+    sky.turbidity.value = envSky.turbidity.value = (weather === 'fog' ? 9 : 3) + low * 4;
+    sky.rayleigh.value = envSky.rayleigh.value = 1.2 + low * 1.8;
+
+    // 방향광: 낮엔 해, 밤엔 달(달이 떠 있을 때)
+    const useSun = sp.alt > -3;
+    if (useSun) {
+      light.color.set('#ffd2a0').lerp(new THREE.Color('#fff6ea'), smooth(2, 35, sp.alt));
+      light.intensity = 3.4 * smooth(-3, 8, sp.alt) * (weather === 'fog' ? 0.55 : 1);
+    } else {
+      light.color.set('#9db4ff');
+      light.intensity = mp.alt > 0 ? 0.12 + illum * 0.5 : 0.05;
+    }
+    lightDir.copy(useSun ? state.sunDir : state.moonDir);
+    if (lightDir.y < 0.08) lightDir.y = 0.08; // 지평선 밑에서 비추지 않게
+    lightDir.normalize();
+    light.castShadow = shadowsOn && (useSun ? sp.alt > 0.5 : mp.alt > 5);
+    hemi.color.set(useSun ? '#cfe0ff' : '#4a5d99');
+    hemi.groundColor.set(useSun ? '#6b5a45' : '#1a1c2a');
+    hemi.intensity = 0.24 + day * 0.24;
+    renderer.toneMappingExposure = 0.9 + state.night * 0.9;
+    // 깊은 밤엔 물리 하늘이 새까매서, 남색 밤하늘로 바꾼다(어스름까지는 물리 하늘)
+    sky.visible = sp.alt > -11;
+    scene.background = nightSky;
+
+    // 별·달 보이기
+    starMat.opacity = smooth(-4, -12, sp.alt) * (weather === 'fog' ? 0.25 : 1);
+    stars.visible = starMat.opacity > 0.01;
+    moon.visible = mp.alt > -2;
+    moon.material.opacity = 0.35 + 0.65 * state.night;
+    if (fireflies) fireflies.visible = state.night > 0.6;
+
+    // 안개: 하늘 지평선 색과 맞춘다
+    const fogDay = new THREE.Color(weather === 'fog' ? '#c9d2d8' : '#b9cde0');
+    const fogColor = new THREE.Color(weather === 'fog' ? '#2b3448' : '#0d1424').lerp(fogDay, day).lerp(new THREE.Color('#e8a878'), low * day * 0.35);
+    scene.fog = weather === 'fog' ? new THREE.Fog(fogColor, 12, 110) : new THREE.Fog(fogColor, 120, 900);
+    scene.environmentIntensity = 0.12 + day * 0.43; // 하늘빛이 너무 세면 그림자가 옅어진다
+
+    // 반사광 다시 만들기
+    envRT?.dispose();
+    envRT = pmrem.fromScene(envScene);
+    scene.environment = envRT.texture;
+  }
+  setTime(date);
+
   return {
-    moonDir,
+    state,
     illum,
-    // 품질 '낮음'이면 반딧불이를 끈다
-    setParticles(on) { if (fireflies) fireflies.visible = on; },
+    phase,
+    light,
+    setTime,
+    setShadows(on, size) {
+      shadowsOn = on;
+      if (light.shadow.mapSize.x !== size) {
+        light.shadow.mapSize.set(size, size);
+        light.shadow.map?.dispose();
+        light.shadow.map = null;
+      }
+      setTime(state.date);
+    },
     update(t, camera) {
-      dome.position.copy(camera.position);
-      moon.position.copy(camera.position).addScaledVector(moonDir, 380);
+      sky.position.copy(camera.position);
+      stars.position.copy(camera.position);
+      moon.position.copy(camera.position).addScaledVector(state.moonDir, 1200);
       moon.lookAt(camera.position);
-      if (fireflies) {
-        const p = fireflies.geometry.attributes.position;
-        const speed = reducedMotion ? 0.1 : 0.5;
-        fireflies.userData.base.forEach(([x, y, z, o], i) => {
-          p.setXYZ(i, x + Math.sin(t * speed + o) * 0.6, y + Math.sin(t * speed * 1.3 + o * 2) * 0.3, z + Math.cos(t * speed * 0.8 + o) * 0.6);
-        });
+      light.target.position.set(0, 0, 0);
+      light.position.copy(lightDir).multiplyScalar(130);
+      if (fireflies?.visible) {
+        const p = fireflies.geometry.attributes.position, sp = reducedMotion ? 0.1 : 0.5;
+        fireflies.userData.base.forEach(([x, y, z, o], i) => p.setXYZ(i, x + Math.sin(t * sp + o) * 0.6, y + Math.sin(t * sp * 1.3 + o * 2) * 0.3, z + Math.cos(t * sp * 0.8 + o) * 0.6));
         p.needsUpdate = true;
-        fireflies.material.opacity = reducedMotion ? 0.8 : 0.6 + Math.sin(t * 2) * 0.3;
+        fireflies.material.opacity = reducedMotion ? 0.8 : 0.55 + Math.sin(t * 2) * 0.35;
       }
     },
   };

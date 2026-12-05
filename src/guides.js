@@ -1,9 +1,8 @@
-// 첫 10초 안내(분필 화살표·발밑 WASD), 배달 우표 표시, 날아가는 편지, 종이배.
+// 첫 10초 안내(잔교 위 분필 화살표·발밑 WASD), 배달 우표 표시, 날아가는 편지.
 import * as THREE from 'three/webgpu';
 import { canvasTexture, mulberry32, INK, PAPER } from './textures.js';
-import { lambert } from './world.js';
 
-const HAND = "'Gaegu', cursive";
+const HAND = "'Gaegu', 'Gowun Batang', sans-serif"; // 분필 손글씨
 
 function chalk(w, h, draw) {
   const tex = canvasTexture(w, h, (g) => {
@@ -58,14 +57,16 @@ export function createGuides(scene, { touch, reducedMotion, spawn }) {
   return {
     hideAll() { done = true; },
     get done() { return done; },
-    update(t, dt, { idleTime, entered, playerPos }) {
+    update(t, dt, { idleTime, entered, playerPos, yaw = 0 }) {
       if (done) fade = Math.max(0, fade - dt * 1.5);
       const blink = (i) => (reducedMotion ? 0.8 : 0.35 + 0.6 * Math.max(0, Math.sin(t * 3 - i * 0.9)));
       arrowMat.forEach((m, i) => (m.opacity = entered ? blink(i) * fade : 0));
       const showKeys = entered && !done && idleTime > 3;
       keysMat.opacity += ((showKeys ? 0.9 : 0) - keysMat.opacity) * Math.min(1, dt * 4);
       keysMat.opacity *= done ? fade : 1;
-      keys.position.set(playerPos.x, 0.05, playerPos.z + 1.2);
+      // 1인칭: 눈앞 바닥에, 글자가 바로 읽히게 돌려 놓는다
+      keys.position.set(playerPos.x - Math.sin(yaw) * 2, 0.05, playerPos.z - Math.cos(yaw) * 2);
+      keys.rotation.z = yaw;
       if (fade === 0) { arrows.forEach((a) => (a.visible = false)); keys.visible = false; }
     },
   };
@@ -143,31 +144,5 @@ export function createEnvelopeFlight(scene) {
       }
     },
     get busy() { return !!fly; },
-  };
-}
-
-// 선착장 끝에 떠 있는 종이배
-export function createPaperBoat(scene, x, z) {
-  const paper = lambert({ color: '#efe6d2', kind: 'plain', seed: 77, glow: 0.3 });
-  paper.side = THREE.DoubleSide;
-  const g = new THREE.Group();
-  const hull = new THREE.Shape([new THREE.Vector2(-1.6, 0.6), new THREE.Vector2(1.6, 0.6), new THREE.Vector2(1, -0.2), new THREE.Vector2(-1, -0.2)]);
-  for (const s of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.ShapeGeometry(hull), paper);
-    side.position.z = s * 0.45;
-    side.rotation.x = s * 0.35;
-    g.add(side);
-  }
-  const sail = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.9, 0.5), new THREE.Vector2(0.9, 0.5), new THREE.Vector2(0, 1.9)])), paper);
-  g.add(sail);
-  g.position.set(x, -0.45, z);
-  g.rotation.y = Math.PI / 2;
-  scene.add(g);
-  return {
-    update(t, reducedMotion) {
-      if (reducedMotion) return;
-      g.position.y = -0.45 + Math.sin(t * 1.3) * 0.06;
-      g.rotation.z = Math.sin(t * 0.9) * 0.05;
-    },
   };
 }
