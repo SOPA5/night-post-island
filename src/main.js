@@ -297,7 +297,7 @@ async function start3D() {
     state.sound = on;
   }
   const timeNote = () => {
-    const part = dayPart(sky.state.sunAlt);
+    const part = dayPart(sky.state.sunAlt, sky.state.sunAz);
     const w = weather === 'fireflies' && sky.state.night < 0.6 ? '맑음' : WEATHER_NAMES[weather];
     const moon = sky.state.night > 0.5 && sky.state.moonAlt > 0 ? ` · ${state.moon}` : '';
     return `${part} · ${w}${moon} · ${visit.visits === 1 ? '첫 번째 방문' : `${visit.visits}번째 방문`}`;
@@ -425,7 +425,7 @@ async function start3D() {
   else renderer.setAnimationLoop(view.loop);
   places.loadLater().then(() => (state.extraLoaded = true));
 
-  $('entry-status').textContent = `${dayPart(sky.state.sunAlt)} · ${weather === 'fireflies' && sky.state.night < 0.6 ? '맑음' : WEATHER_NAMES[weather]}. 준비됐어요.`;
+  $('entry-status').textContent = `${dayPart(sky.state.sunAlt, sky.state.sunAz)} · ${weather === 'fireflies' && sky.state.night < 0.6 ? '맑음' : WEATHER_NAMES[weather]}. 준비됐어요.`;
   $('enter-quiet').disabled = $('enter-sound').disabled = false;
   $(quest.saved.sound ? 'enter-sound' : 'enter-quiet').focus({ preventScroll: true });
 }

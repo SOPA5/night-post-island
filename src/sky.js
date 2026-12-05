@@ -54,6 +54,17 @@ export function createSky(scene, renderer, { weather, reducedMotion, date = new 
   const pmrem = new THREE.PMREMGenerator(renderer);
   let envRT = null;
 
+  // 어스름 덮개: 해가 지평선 근처·아래일 때 물리 하늘의 윗부분이 초록·갈색으로 뜨는 걸 깊은 파랑으로 덮는다.
+  // 꼭대기는 진하게, 지평선은 투명하게 해서 노을 띠와 밤하늘 배경이 비친다.
+  const domeGeo = new THREE.SphereGeometry(1000, 32, 16);
+  { const p = domeGeo.attributes.position, col = new Float32Array(p.count * 4);
+    for (let i = 0; i < p.count; i++) col.set([1, 1, 1, smooth(0.02, 0.55, p.getY(i) / 1000)], i * 4);
+    domeGeo.setAttribute('color', new THREE.BufferAttribute(col, 4)); }
+  const domeMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.BackSide, fog: false });
+  const dome = new THREE.Mesh(domeGeo, domeMat);
+  dome.renderOrder = -1; // 별·달보다 먼저
+  group.add(dome);
+
   // 별
   const N = 1400, starPos = new Float32Array(N * 3), rs = mulberry32(21);
   for (let i = 0; i < N; i++) {
@@ -98,7 +109,7 @@ export function createSky(scene, renderer, { weather, reducedMotion, date = new 
     group.add(fireflies);
   }
 
-  const nightSky = new THREE.Color('#0a1222');
+  const nightSky = new THREE.Color('#0a1222'), twilightSky = new THREE.Color();
   const state = { sunAlt: 0, moonAlt: 0, night: 0, sunDir: new THREE.Vector3(), moonDir: new THREE.Vector3(), date };
   const lightDir = new THREE.Vector3(0, 1, 0);
   let shadowsOn = false;
@@ -107,6 +118,7 @@ export function createSky(scene, renderer, { weather, reducedMotion, date = new 
     state.date = d;
     const sp = sunPosition(d), mp = moonPosition(d);
     state.sunAlt = sp.alt;
+    state.sunAz = sp.az;
     state.moonAlt = mp.alt;
     state.sunDir.set(...skyDir(sp));
     state.moonDir.set(...skyDir(mp));
@@ -137,8 +149,12 @@ export function createSky(scene, renderer, { weather, reducedMotion, date = new 
     hemi.intensity = 0.24 + day * 0.24;
     renderer.toneMappingExposure = 0.9 + state.night * 0.9;
     // 깊은 밤엔 물리 하늘이 새까매서, 남색 밤하늘로 바꾼다(어스름까지는 물리 하늘)
-    sky.visible = sp.alt > -11;
-    scene.background = nightSky;
+    sky.visible = sp.alt > -3;
+    const deep = smooth(-1, -12, sp.alt); // 0 해 질 무렵 ~ 1 깊은 밤
+    domeMat.opacity = smooth(7, -2, sp.alt) * (weather === 'fog' ? 0.6 : 1);
+    domeMat.color.set('#1c3263').lerp(new THREE.Color('#040914'), deep);
+    dome.visible = domeMat.opacity > 0.01;
+    scene.background = twilightSky.set('#3b4b70').lerp(nightSky, deep);
 
     // 별·달 보이기
     starMat.opacity = smooth(-4, -12, sp.alt) * (weather === 'fog' ? 0.25 : 1);
@@ -178,6 +194,7 @@ export function createSky(scene, renderer, { weather, reducedMotion, date = new 
     update(t, camera) {
       sky.position.copy(camera.position);
       stars.position.copy(camera.position);
+      dome.position.copy(camera.position);
       moon.position.copy(camera.position).addScaledVector(state.moonDir, 1200);
       moon.lookAt(camera.position);
       light.target.position.set(0, 0, 0);

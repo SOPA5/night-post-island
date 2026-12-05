@@ -67,5 +67,11 @@ const fm = moonPosition(new Date(Date.UTC(2026, 0, 3, 15, 30)));
 assert.ok(fm.alt > 60 && Math.abs(fm.az - 180) < 30, `보름달 ${JSON.stringify(fm)}`);
 // ?t=18:30 → 서울 18:30 = UTC 09:30
 assert.equal(seoulDate('18:30', new Date(Date.UTC(2026, 11, 6, 3))).toISOString(), '2026-12-06T09:30:00.000Z');
+// 해가 낮게 뜬 시간: 아침(동쪽)은 해 뜰 녘, 저녁(서쪽)은 해 질 녘
+{ const { dayPart } = await import('../src/sky-math.js');
+  const at = (hhmm) => { const s = sunPosition(seoulDate(hhmm, new Date(Date.UTC(2026, 11, 6, 3)))); return dayPart(s.alt, s.az); };
+  assert.equal(at('07:50'), '해 뜰 녘');
+  assert.equal(at('17:10'), '해 질 녘');
+  assert.equal(at('12:00'), '낮'); }
 
 console.log('logic tests: all passed');

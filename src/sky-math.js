@@ -62,9 +62,9 @@ export function moonPosition(date = new Date()) {
 // 하늘 방향(도) → 섬 좌표 단위 벡터. 섬은 -z = 북쪽, +x = 동쪽
 export const skyDir = ({ alt, az }) => [Math.sin(az * rad) * Math.cos(alt * rad), Math.sin(alt * rad), -Math.cos(az * rad) * Math.cos(alt * rad)];
 
-export function dayPart(sunAlt) {
+export function dayPart(sunAlt, sunAz = 270) {
   if (sunAlt > 12) return '낮';
-  if (sunAlt > -1) return '해 질 녘·해 뜰 녘';
+  if (sunAlt > -1) return sunAz < 180 ? '해 뜰 녘' : '해 질 녘'; // 해가 동쪽이면 아침
   if (sunAlt > -8) return '어스름';
   return '밤';
 }

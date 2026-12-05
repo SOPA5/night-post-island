@@ -12,7 +12,8 @@ const views = [
   // [이름, 쿼리, x, z, yaw, pitch]
   ['dock-day', 't=14:00&q=high', 0, 47, 0],
   ['dock-sunset', 't=17:10&q=high', 0, 47, 0],
-  ['dock-night', 't=02:00&q=high', 0, 47, 0],
+  ['dock-dusk', 't=17:35&q=high', 0, 47, 0],
+  ['dock-night','t=02:00&q=high', 0, 47, 0],
   ['post-day', 't=11:00&q=high', 1, 31, 0.2],
   ['lighthouse-day', 't=15:00&q=high', -14, -6, 0.8],
   ['cabins-day', 't=10:00&q=high', 8, 4, -1.3],
