@@ -21,7 +21,7 @@ const results = [];
 const ok = (name, cond, info = '') => { results.push({ name, pass: !!cond, info }); };
 
 async function open(url, opts = {}) {
-  const browser = await pw.chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-webgl'] });
+  const browser = await pw.chromium.launch({ channel: 'chrome', args: process.env.SLOW ? ['--use-angle=swiftshader'] : ['--enable-unsafe-webgpu', '--use-angle=d3d11', '--enable-gpu'] });
   const ctx = await browser.newContext(opts.mobile ? { ...pw.devices['iPhone 13'] } : { viewport: { width: 1280, height: 760 }, ...(opts.ctx || {}) });
   const page = await ctx.newPage();
   const errors = [];
@@ -56,6 +56,7 @@ const scenarios = {
     const g0 = await game(page);
     await hold(page, 'w', 1500);
     const g1 = await game(page);
+    console.log('fps', g1.fps?.toFixed(1));
     ok('앞으로 걷기(북쪽, z 감소)', g1.player.z < g0.player.z - 2, `${g0.player.z.toFixed(2)} → ${g1.player.z.toFixed(2)}`);
     ok('땅 위에 서 있음', Math.abs(g1.player.y) < 1.2, g1.player.y.toFixed(2));
     await shot(page, 'walk');
@@ -64,7 +65,7 @@ const scenarios = {
     const g2 = await game(page);
     ok('우체국 벽에서 막힘', g2.player.z > 24, g2.player.z.toFixed(2));
     // 서쪽 바다 쪽으로 오래 걸어도 섬 밖으로 못 나감
-    await page.evaluate(() => window.__game.teleport(0, 6));
+    await page.evaluate(() => window.__game.teleport(0, -4));
     await hold(page, 'a', 9000);
     const g3 = await game(page);
     const r = Math.hypot(g3.player.x, g3.player.z);
