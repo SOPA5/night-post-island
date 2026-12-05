@@ -7,10 +7,13 @@ export async function createPhysics() {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const fixed = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
 
-  const box = (x, y, z, hx, hy, hz, rotY = 0) => {
+  const invisible = new Set(); // 카메라가 무시하는 보이지 않는 벽
+  const box = (x, y, z, hx, hy, hz, rotY = 0, hidden = false) => {
     const d = RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z);
     if (rotY) d.setRotation({ x: 0, y: Math.sin(rotY / 2), z: 0, w: Math.cos(rotY / 2) });
-    return world.createCollider(d, fixed);
+    const c = world.createCollider(d, fixed);
+    if (hidden) invisible.add(c.handle);
+    return c;
   };
   const cylinder = (x, y, z, halfH, r) => world.createCollider(RAPIER.ColliderDesc.cylinder(halfH, r).setTranslation(x, y, z), fixed);
   const sensor = (x, z, r) =>
@@ -30,17 +33,17 @@ export async function createPhysics() {
     const x = Math.cos(a) * WALL_R, z = Math.sin(a) * WALL_R;
     if (Math.abs(x) < DOCK.w / 2 + 0.6 && z > 0) continue;
     if (Math.abs(z - ENDLESS.z) < ENDLESS.w / 2 + 0.6 && x > 0) continue;
-    box(x, 1, z, segLen / 2, 2, 0.3, -a + Math.PI / 2);
+    box(x, 1, z, segLen / 2, 2, 0.3, -a + Math.PI / 2, true);
   }
   // 잔교 난간(보이지 않음)
   const dockLen = (DOCK.z1 - DOCK.z0) / 2, dockZ = (DOCK.z0 + DOCK.z1) / 2;
-  box(DOCK.x - DOCK.w / 2 - 0.15, 1, dockZ, 0.15, 2, dockLen);
-  box(DOCK.x + DOCK.w / 2 + 0.15, 1, dockZ, 0.15, 2, dockLen);
-  box(DOCK.x, 1, DOCK.z1 + 0.15, DOCK.w / 2, 2, 0.15);
+  box(DOCK.x - DOCK.w / 2 - 0.15, 1, dockZ, 0.15, 2, dockLen, 0, true);
+  box(DOCK.x + DOCK.w / 2 + 0.15, 1, dockZ, 0.15, 2, dockLen, 0, true);
+  box(DOCK.x, 1, DOCK.z1 + 0.15, DOCK.w / 2, 2, 0.15, 0, true);
   const pierLen = (ENDLESS.x1 - ENDLESS.x0) / 2, pierX = (ENDLESS.x0 + ENDLESS.x1) / 2;
-  box(pierX, 1, ENDLESS.z - ENDLESS.w / 2 - 0.15, pierLen, 2, 0.15);
-  box(pierX, 1, ENDLESS.z + ENDLESS.w / 2 + 0.15, pierLen, 2, 0.15);
-  box(ENDLESS.x1 + 0.15, 1, ENDLESS.z, 0.15, 2, ENDLESS.w / 2);
+  box(pierX, 1, ENDLESS.z - ENDLESS.w / 2 - 0.15, pierLen, 2, 0.15, 0, true);
+  box(pierX, 1, ENDLESS.z + ENDLESS.w / 2 + 0.15, pierLen, 2, 0.15, 0, true);
+  box(ENDLESS.x1 + 0.15, 1, ENDLESS.z, 0.15, 2, ENDLESS.w / 2, 0, true);
 
   // 밀리는 물건(상자·부표)
   const dynamics = [];
@@ -56,6 +59,7 @@ export async function createPhysics() {
   return {
     RAPIER,
     world,
+    invisible,
     box,
     cylinder,
     sensor,

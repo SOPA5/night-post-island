@@ -74,6 +74,46 @@ const scenarios = {
     ok('오류 없음', errors.length === 0, errors.join(' | '));
     await browser.close();
   },
+  async places() {
+    const { browser, page, errors } = await open(base + '?webgl');
+    await waitReady(page);
+    await enter(page);
+    await shot(page, 'start');
+    // [이동할 곳, 기대하는 가까운 물건, 패널 제목에 들어갈 글, 링크 수 최소]
+    const stops = [
+      [[-17.6, -11.2], 'lighthouse', '소파', 0],
+      [[15.2, 6.6], 'cabin0', '한양 1800', 0],
+      [[19.9, -5.6], 'cabin1', '3D 월드', 1],
+      [[13.6, -14.5], 'cabin2', '몽 팀', 0],
+      [[-16.4, 7.5], 'board', '강의와 글', 1],
+      [[3.4, 36], 'mailbox', '연락처', 1],
+      [[0, 8.6], 'sign', '이정표', 0],
+    ];
+    for (const [[x, z], id, title, minLinks] of stops) {
+      await page.evaluate(([x, z]) => window.__game.teleport(x, z), [x, z]);
+      await sleep(700);
+      const g = await game(page);
+      ok(`${id} 가까이 가면 이름표`, g.nearest === id, `nearest=${g.nearest}`);
+      await page.keyboard.press('e');
+      await sleep(400);
+      const panel = await page.evaluate(() => ({
+        open: !document.getElementById('panel').hidden,
+        title: document.getElementById('panel-title').textContent,
+        links: document.querySelectorAll('#panel-body a[href^="http"], #panel-body a[href^="mailto"]').length,
+      }));
+      ok(`${id} E로 패널 열림`, panel.open && panel.title.includes(title), panel.title);
+      ok(`${id} 실제 링크 ${minLinks}개 이상`, panel.links >= minLinks, `${panel.links}개`);
+      if (id === 'cabin1' || id === 'lighthouse') await shot(page, `panel-${id}`);
+      await page.keyboard.press('Escape');
+      await sleep(300);
+      ok(`${id} Esc로 닫힘`, await page.evaluate(() => document.getElementById('panel').hidden));
+    }
+    await page.evaluate(() => window.__game.teleport(19.9, -5.6));
+    await sleep(1500);
+    await shot(page, 'label');
+    ok('오류 없음', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  },
 };
 
 await scenarios[scenario]();

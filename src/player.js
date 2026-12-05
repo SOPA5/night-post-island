@@ -68,6 +68,12 @@ export function createPlayer(scene, physics, camera, spawn) {
     target.set(pos.x, pos.y + 1.2, pos.z);
     const h = Math.cos(cam.pitch) * cam.dist;
     const desired = new THREE.Vector3(target.x + Math.sin(yaw) * h, target.y + Math.sin(cam.pitch) * cam.dist, target.z + Math.cos(yaw) * h);
+    // 카메라가 건물 안으로 파고들지 않게: 캐릭터 → 카메라 방향으로 광선을 쏴서 막히면 당긴다
+    const dir = desired.clone().sub(target);
+    const len = dir.length();
+    dir.divideScalar(len);
+    const hit = world.castRay(new RAPIER.Ray(target, dir), len, true, undefined, undefined, collider, body, (c) => !physics.invisible.has(c.handle) && !c.isSensor());
+    if (hit) desired.copy(target).addScaledVector(dir, Math.max(1.2, hit.timeOfImpact - 0.35));
     const k = opts.reducedMotion ? 1 : 1 - Math.pow(0.0005, dt);
     camera.position.lerp(desired, k);
     camera.lookAt(target);

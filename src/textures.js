@@ -125,6 +125,17 @@ export function drawSurface({ color = '#c98b5a', kind = 'plain', painted = true,
       g.arc(x, y, 0.8, 0, Math.PI * 2);
       g.stroke();
     }
+  } else if (kind === 'stripe') {
+    // 등대 줄무늬: 흰 띠 2개
+    for (const y0 of [0.2, 0.6]) {
+      g.globalAlpha = painted ? 0.9 : 0.25;
+      g.fillStyle = painted ? '#f3ecdd' : INK;
+      if (painted) g.fillRect(0, y0 * S, S, 0.2 * S);
+      else for (let x = -S; x < S; x += 7) pencilLine(g, x, y0 * S + 0.2 * S, x + 0.2 * S, y0 * S, r, 0.6);
+      ink(0.6, 1.6);
+      pencilLine(g, 0, y0 * S, S, y0 * S, r);
+      pencilLine(g, 0, (y0 + 0.2) * S, S, (y0 + 0.2) * S, r);
+    }
   } else if (kind === 'water') {
     for (let i = 0; i < 26; i++) {
       ink(0.25 + r() * 0.25, 1.6);

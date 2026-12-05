@@ -15,7 +15,8 @@ export function lambert(opts) {
     map.repeat.set(opts.repeat[0], opts.repeat[1]);
     map.needsUpdate = true;
   }
-  return new THREE.MeshLambertMaterial({ map });
+  // 은은한 자체 발광: 밤에도 손그림이 읽히게
+  return new THREE.MeshLambertMaterial({ map, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: opts.glow ?? 0.14 });
 }
 
 function plankPier(scene, { length, width, at, rotY }) {
