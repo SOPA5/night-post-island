@@ -1,23 +1,41 @@
 import * as THREE from 'three/webgpu';
 import { buildEnvironment, ENDLESS } from './world.js';
-import { createSky, moonPhase } from './sky.js';
+import { createSky, moonPhase, moonName, pickWeather, WEATHERS, WEATHER_NAMES } from './sky.js';
 import { createPhysics } from './physics.js';
 import { createPlayer } from './player.js';
 import { createInput } from './input.js';
 import { SPAWN, PLAZA, LAYOUT, addColliders } from './places.js';
 import { buildPlaces } from './buildings.js';
 import { createUI } from './ui.js';
-import { aboutPanel, projectPanel, talksPanel, contactPanel, signPanel } from './panels.js';
+import { aboutPanel, projectPanel, talksPanel, contactPanel, signPanel, endingPanel } from './panels.js';
+import { createQuest, ACHIEVEMENTS, LETTERS } from './quest.js';
+import { createGuides, createMarkers, createEnvelopeFlight, createPaperBoat } from './guides.js';
+import { createAudio } from './audio.js';
+import { content } from './content.js';
+import { esc } from './plain.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
-const state = (window.__game = { backend: null, ready: false, entered: false, player: { x: 0, y: 0, z: 0 }, nearest: null, panel: null });
+const state = (window.__game = { backend: null, ready: false, entered: false, player: { x: 0, y: 0, z: 0 }, nearest: null });
 const touch = matchMedia('(pointer: coarse)').matches;
 if (touch) document.body.classList.add('touch');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('still');
+if (reducedMotion) document.body.classList.add('reduced');
 
 async function start3D() {
   document.body.classList.add('mode-3d');
   $('ui').hidden = false;
+  const quest = createQuest();
+  const visit = quest.visit();
+  const weather = WEATHERS.includes(params.get('weather')) ? params.get('weather') : pickWeather(quest.saved.lastWeather);
+  quest.setWeather(weather);
+  if (quest.saved.sound) {
+    // 지난번에 소리를 켰다면 그 버튼을 먼저 보여 준다
+    $('enter-sound').classList.add('btn-main');
+    $('enter-quiet').classList.remove('btn-main');
+    $('enter-sound').after($('enter-quiet'));
+  }
+
   const canvas = $('scene');
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: params.has('webgl') });
   await renderer.init();
@@ -31,8 +49,10 @@ async function start3D() {
   camera.lookAt(0, 0, 10);
 
   const phase = moonPhase();
-  const sky = createSky(scene, { phase, weather: 'clear', quality: 'mid', reducedMotion: false });
+  const sky = createSky(scene, { phase, weather, quality: 'mid', reducedMotion });
   const env = buildEnvironment(scene, { moonIllum: sky.illum, moonDir: sky.moonDir, quality: 'mid' });
+  state.weather = weather;
+  state.moon = moonName(phase);
 
   $('entry-status').textContent = '손글씨 펜을 꺼내는 중…';
   await Promise.race([document.fonts.load("700 40px 'Gaegu'"), new Promise((r) => setTimeout(r, 2500))]);
@@ -40,18 +60,41 @@ async function start3D() {
   $('entry-status').textContent = '물리 엔진을 깨우는 중…';
   const physics = await createPhysics();
   addColliders(physics);
-  const places = buildPlaces(scene, physics, { reducedMotion: false });
+  const places = buildPlaces(scene, physics, { reducedMotion });
+  places.setNight(visit.visits);
+  places.setFlag(visit.replyPending);
   const player = createPlayer(scene, physics, camera, SPAWN);
   const input = createInput(canvas, $('stick'), $('stick-knob'));
   input.setEnabled(false);
-
+  const guides = createGuides(scene, { touch, reducedMotion, spawn: SPAWN });
+  const markers = createMarkers(scene, places.items, { reducedMotion });
+  const flight = createEnvelopeFlight(scene);
+  const boat = createPaperBoat(scene, SPAWN.x - 3.6, SPAWN.z - 2);
+  const audio = createAudio();
   const ui = createUI({ onOpenChange: (open) => input.setEnabled(!open && state.entered) });
+
+  // ---------- 업적·배달 목록 ----------
+  function unlock(id) {
+    if (!quest.unlock(id)) return;
+    ui.toast(`업적 달성 · ${ACHIEVEMENTS[id]}`);
+    audio.chime();
+    renderChecklist();
+  }
+  function renderChecklist() {
+    const n = quest.night;
+    const box = $('checklist');
+    box.hidden = !(n.hasLetters || n.endedTonight);
+    if (box.hidden) return;
+    box.innerHTML = `<h2>오늘 밤 배달 (${n.delivered.size}/${LETTERS.length})</h2>
+      <ol>${LETTERS.map((l) => `<li class="${n.delivered.has(l) ? 'done' : ''}">${esc(content.letters[l])}</li>`).join('')}</ol>
+      <p style="margin:6px 0 0">${quest.allDelivered && !n.endedTonight ? '→ 우체국 소파에게 돌아가요' : `업적 ${quest.unlockedCount}/${Object.keys(ACHIEVEMENTS).length}`}</p>`;
+  }
+  state.quest = () => ({ hasLetters: quest.night.hasLetters, delivered: [...quest.night.delivered], ended: quest.night.endedTonight, achievements: Object.keys(quest.saved.achievements), visits: quest.saved.visits });
 
   // ---------- 상호작용 ----------
   const itemById = Object.fromEntries(places.items.map((it) => [it.id, it]));
-  const lookAtPlace = (x, z) => {
-    player.cam.yaw = Math.atan2(-(x - player.pos.x), -(z - player.pos.z));
-  };
+  const cabins = places.items.filter((it) => it.letter === 'cabins');
+  const lookAtPlace = (x, z) => (player.cam.yaw = Math.atan2(-(x - player.pos.x), -(z - player.pos.z)));
   const signPlaces = [
     { id: 'lighthouse', label: '등대 · 소개', at: LAYOUT.lighthouse },
     { id: 'cabins', label: '오두막 거리 · 프로젝트', at: LAYOUT.cabins[1] },
@@ -60,18 +103,73 @@ async function start3D() {
     { id: 'post', label: '우체국', at: LAYOUT.postOffice },
   ];
 
-  function showPanel(p, id) {
+  function infoPanel(it) {
+    switch (it.kind) {
+      case 'about': return aboutPanel();
+      case 'project': return projectPanel(it.index);
+      case 'talks': return talksPanel();
+      case 'contact': {
+        const reply = quest.takeReply(content.replies);
+        if (reply) places.setFlag(false);
+        return contactPanel(reply);
+      }
+    }
+  }
+  const showPanel = (p, id) => {
     state.panel = id;
+    audio.paper();
     ui.panel({ ...p, onClose: () => (state.panel = null) });
+  };
+
+  function deliver(it) {
+    flight.send(player.pos, it.anchor, {
+      reducedMotion,
+      onArrive: () => {
+        const res = quest.deliver(it.letter);
+        if (!res) return;
+        audio.letter();
+        (it.letter === 'cabins' ? cabins : [it]).forEach((c) => c.reveal.lock());
+        renderChecklist();
+        if (res.first) unlock('firstDelivery');
+        showPanel(infoPanel(it), it.id);
+        ui.toast(res.all ? '편지를 다 배달했어요! 우체국 소파에게 돌아가요' : `배달 완료 (${res.count}/${LETTERS.length})`, 3200);
+      },
+    });
   }
 
-  function interact(it) {
-    if (!it || ui.isOpen) return;
+  function talkToSopa() {
+    const n = quest.night;
+    if (!n.hasLetters && !n.endedTonight) {
+      ui.talk(content.lines.greet, () => {
+        quest.takeLetters();
+        audio.paper();
+        unlock('gotLetters');
+        renderChecklist();
+        ui.toast('편지 4통을 받았어요. 우표가 뜬 곳으로!');
+      });
+    } else if (!quest.allDelivered) {
+      ui.talk(content.lines.waiting);
+    } else if (!n.endedTonight) {
+      ui.talk(content.lines.done, () => {
+        audio.stamp();
+        quest.finishNight();
+        unlock('allDelivered');
+        renderChecklist();
+        showPanel(endingPanel(['등대 꼭대기 갈매기에게 — 소개', '오두막 거리에 — 대표 프로젝트', '바닷가 게시판에 — 강의와 글', '선착장 우체통에 — 연락처']), 'ending');
+      });
+    } else {
+      ui.talk(content.lines.after);
+    }
+  }
+
+  function interact(it, { near = true } = {}) {
+    if (!it || ui.isOpen || flight.busy) return;
+    if (it.letter && near && quest.canDeliver(it.letter)) return deliver(it);
     switch (it.kind) {
-      case 'about': return showPanel(aboutPanel(), it.id);
-      case 'project': return showPanel(projectPanel(it.index), it.id);
-      case 'talks': return showPanel(talksPanel(), it.id);
-      case 'contact': return showPanel(contactPanel(null), it.id);
+      case 'npc': return talkToSopa();
+      case 'seagull':
+        ui.toast('갈매기: 꾸룩… (편지를 베고 다시 잠듦)');
+        return unlock('seagull');
       case 'sign': {
         showPanel(signPanel(signPlaces), it.id);
         $('panel-body').querySelectorAll('[data-look]').forEach((b) =>
@@ -83,40 +181,57 @@ async function start3D() {
         );
         return;
       }
-      case 'npc': return ui.talk(['오늘 밤은 바쁘네요. 천천히 둘러봐요.']);
-      case 'seagull': return ui.toast('갈매기: 꾸룩… (다시 잠듦)');
+      default: return showPanel(infoPanel(it), it.id);
     }
   }
   state.interact = (id) => interact(itemById[id]);
 
   input.on('interact', () => state.entered && interact(state.nearestItem));
   $('act').addEventListener('click', () => interact(state.nearestItem));
-
-  // 화면을 짧게 누르면 그 물건
   const ray = new THREE.Raycaster();
   const pickables = places.items.flatMap((it) => it.pick || []);
   input.on('tap', (x, y) => {
     if (!state.entered || ui.isOpen) return;
     ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
     const hit = ray.intersectObjects(pickables, false)[0];
-    if (hit && hit.distance < 40) interact(itemById[hit.object.userData.interactId]);
+    if (!hit || hit.distance > 45) return;
+    const it = itemById[hit.object.userData.interactId];
+    interact(it, { near: it === state.nearestItem });
   });
 
   state.teleport = (x, z) => player.teleport(x, z);
+  state.setYaw = (y) => (player.cam.yaw = y);
 
+  // ---------- 입장·HUD ----------
+  function setSound(on) {
+    audio.setOn(on);
+    quest.setSound(on);
+    $('btn-sound').setAttribute('aria-pressed', String(on));
+    $('btn-sound').querySelector('.sr').textContent = on ? '소리 끄기' : '소리 켜기';
+    state.sound = on;
+  }
   function enter(withSound) {
     $('entry').hidden = true;
     $('hud').hidden = false;
     if (touch) $('touch').hidden = false;
     state.entered = true;
     input.setEnabled(true);
-    state.sound = withSound;
-    canvas.focus?.();
+    setSound(withSound);
+    $('night-note').textContent = `${state.moon} · ${WEATHER_NAMES[weather]} · ${visit.visits === 1 ? '첫 번째 밤' : `${visit.visits}번째 밤`}`;
+    if (visit.replyPending) setTimeout(() => ui.toast('우체통 깃발이 올라가 있어요. 답장이 왔나 봐요!', 3500), 1500);
+    renderChecklist();
   }
   $('enter-quiet').onclick = () => enter(false);
   $('enter-sound').onclick = () => enter(true);
+  $('btn-sound').onclick = () => setSound(!audio.on);
   $('btn-lost').onclick = () => player.teleport(PLAZA.x, PLAZA.z + 2);
-  $('btn-help').onclick = () => ui.open($('help'));
+  $('btn-help').onclick = () => {
+    const list = Object.entries(ACHIEVEMENTS).map(([k, v]) => `${quest.saved.achievements[k] ? '★' : '☆'} ${v}`).join(' · ');
+    let p = $('help').querySelector('.ach');
+    if (!p) { p = document.createElement('p'); p.className = 'ach'; $('help').querySelector('table').after(p); }
+    p.textContent = `업적: ${list}`;
+    ui.open($('help'));
+  };
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -134,7 +249,9 @@ async function start3D() {
     return best;
   }
 
-  let last = performance.now(), t = 0;
+  // ---------- 매 프레임 ----------
+  let last = performance.now(), t = 0, idleTime = 0, stepTimer = 0, wraps = 0;
+  const gullPos = new THREE.Vector3();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, 0.1);
@@ -142,37 +259,71 @@ async function start3D() {
     t += dt;
     state.fps = state.fps ? state.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05 : 30;
 
+    const axis = input.axis();
+    const carry = quest.night.hasLetters && !quest.allDelivered;
     physics.step(dt);
-    player.update(dt, input.axis(), input.takeLook(), { carry: false, reducedMotion: false, fidget: state.entered });
-    if (player.pos.x > ENDLESS.wrapAt && Math.abs(player.pos.z - ENDLESS.z) < 2) player.shift(-ENDLESS.wrapBy, 0);
+    player.update(dt, axis, input.takeLook(), { carry, reducedMotion, fidget: state.entered && !guides.done });
+
+    // 첫 발자국
+    if (state.entered && !guides.done && Math.hypot(player.pos.x - SPAWN.x, player.pos.z - SPAWN.z) > 1.5) {
+      guides.hideAll();
+      unlock('firstStep');
+    }
+    idleTime = player.moving ? 0 : idleTime + dt;
+    if (player.moving) {
+      stepTimer -= dt;
+      if (stepTimer <= 0) { audio.step(); stepTimer = axis.run ? 0.26 : 0.38; }
+    }
+
+    // 끝나지 않는 잔교
+    if (player.pos.x > ENDLESS.wrapAt && Math.abs(player.pos.z - ENDLESS.z) < 2) {
+      player.shift(-ENDLESS.wrapBy, 0);
+      if (++wraps === 3) { unlock('endlessPier'); ui.toast('어? 아까 그 판자 같은데…'); }
+    }
 
     const nearest = state.entered ? findNearest() : null;
     state.nearestItem = nearest;
     state.nearest = nearest?.id ?? null;
     for (const it of places.items) if (!it.reveal.locked) it.reveal.target = it === nearest ? 1 : 0;
-    // 다가간 물건 쪽으로 카메라가 살짝 고개를 돌림
     let glance = 0;
-    if (nearest) {
+    if (nearest && !reducedMotion) {
       let diff = Math.atan2(-(nearest.anchor.x - player.pos.x), -(nearest.anchor.z - player.pos.z)) - player.cam.yaw;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       glance = THREE.MathUtils.clamp(diff * 0.3, -0.3, 0.3);
     }
     player.cam.glanceYaw += (glance - player.cam.glanceYaw) * Math.min(1, dt * 2);
 
+    // 소파: 다음에 갈 곳일 때 손 흔들기
+    const n = quest.night;
+    const waving = state.entered && ((!n.hasLetters && !n.endedTonight && guides.done) || (quest.allDelivered && !n.endedTonight));
+    places.sopa.setPose(waving && (reducedMotion || Math.sin(t * 6) > 0) ? 'wave' : 'stand');
     places.sopa.face(camera, false);
-    places.gull.lookAt(camera.position.x, places.gull.getWorldPosition(new THREE.Vector3()).y, camera.position.z);
+    places.gull.getWorldPosition(gullPos);
+    places.gull.lookAt(camera.position.x, gullPos.y, camera.position.z);
+
     places.update(t, dt);
-    ui.labels(places.items, camera, ui.isOpen ? null : nearest, { touch, letterFor: () => false });
+    // 소리 반응: 파도 소리에 맞춰 등대 불빛이 맥박친다
+    const lvl = audio.level();
+    places.lhLight.intensity += lvl * 30;
+    places.beamPivot.children[0].material.opacity = 0.13 + lvl * 0.15;
+
+    guides.update(t, dt, { idleTime, entered: state.entered, playerPos: player.pos });
+    if (touch) $('stick').classList.toggle('pulse', state.entered && !guides.done && !reducedMotion);
+    markers.update(t, camera, (l) => quest.canDeliver(l));
+    flight.update(dt, camera);
+    boat.update(t, reducedMotion);
+    const deliverable = (it) => it.letter && quest.canDeliver(it.letter);
+    ui.labels(places.items, camera, ui.isOpen ? null : nearest, { touch, letterFor: deliverable });
     $('act').hidden = !nearest || ui.isOpen;
-    if (nearest) $('act').textContent = '보기';
+    if (nearest) $('act').textContent = deliverable(nearest) ? '배달' : nearest.kind === 'npc' ? '말 걸기' : '보기';
 
     state.player = { x: player.pos.x, y: player.pos.y, z: player.pos.z };
-    env.update(t, false);
+    env.update(t, reducedMotion);
     sky.update(t, camera);
     renderer.render(scene, camera);
   });
 
-  $('entry-status').textContent = '준비됐어요.';
+  $('entry-status').textContent = `${state.moon} · ${WEATHER_NAMES[weather]}. 준비됐어요.`;
   $('enter-quiet').disabled = $('enter-sound').disabled = false;
   state.ready = true;
 }

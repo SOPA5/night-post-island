@@ -2,23 +2,8 @@
 import * as THREE from 'three/webgpu';
 import { canvasTexture, mulberry32 } from './textures.js';
 
-const SYNODIC = 29.530588853;
-const NEW_MOON_REF = Date.UTC(2000, 0, 6, 18, 14); // 기준 삭(2000-01-06 18:14 UTC)
-
-// 0 = 삭, 0.5 = 보름, 1 = 다음 삭
-export function moonPhase(date = new Date()) {
-  const days = (date.getTime() - NEW_MOON_REF) / 86400000;
-  return (((days / SYNODIC) % 1) + 1) % 1;
-}
-// 밝게 보이는 비율 0~1
-export const moonIllumination = (phase) => (1 - Math.cos(phase * Math.PI * 2)) / 2;
-
-export const WEATHERS = ['clear', 'fog', 'fireflies'];
-export const WEATHER_NAMES = { clear: '맑음', fog: '안개', fireflies: '반딧불이' };
-export function pickWeather(last, rnd = Math.random) {
-  const options = WEATHERS.filter((w) => w !== last);
-  return options[Math.floor(rnd() * options.length)];
-}
+import { moonIllumination } from './sky-math.js';
+export * from './sky-math.js';
 
 function drawMoon(phase) {
   return canvasTexture(256, 256, (g, w) => {

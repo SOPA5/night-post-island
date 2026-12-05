@@ -114,6 +114,86 @@ const scenarios = {
     ok('오류 없음', errors.length === 0, errors.join(' | '));
     await browser.close();
   },
+  async quest() {
+    const { browser, page, errors } = await open(base + '?webgl&weather=fireflies');
+    await waitReady(page);
+    await enter(page);
+    await sleep(3800);
+    await shot(page, 'idle-hint');
+    await hold(page, 'w', 600);
+    let q = await page.evaluate(() => window.__game.quest());
+    ok('첫 발자국 업적', q.achievements.includes('firstStep'));
+    // 소파에게 편지 받기
+    await page.evaluate(() => window.__game.teleport(2.6, 30.4));
+    await sleep(800);
+    ok('소파 가까이', (await game(page)).nearest === 'npc');
+    await page.keyboard.press('e');
+    await sleep(400);
+    await shot(page, 'talk');
+    for (let i = 0; i < 3; i++) { await page.keyboard.press('e'); await sleep(250); }
+    q = await page.evaluate(() => window.__game.quest());
+    ok('편지 받음', q.hasLetters && q.achievements.includes('gotLetters'));
+    await page.evaluate(() => window.__game.teleport(19.9, -5.6));
+    await sleep(900);
+    await shot(page, 'marker');
+    // 네 곳 배달
+    const stops = [[[-17.6, -11.2], 'lighthouse'], [[19.9, -5.6], 'cabins'], [[-16.4, 7.5], 'board'], [[3.4, 36], 'mailbox']];
+    for (const [[x, z], letter] of stops) {
+      await page.evaluate(([x, z]) => window.__game.teleport(x, z), [x, z]);
+      await sleep(700);
+      const label = await page.evaluate(() => document.querySelector('.label.show')?.textContent || '');
+      ok(`${letter} 이름표에 배달 표시`, label.startsWith('✉'), label);
+      await page.keyboard.press('e');
+      await sleep(1300);
+      q = await page.evaluate(() => window.__game.quest());
+      ok(`${letter} 배달됨 + 패널`, q.delivered.includes(letter) && (await page.evaluate(() => !document.getElementById('panel').hidden)));
+      if (letter === 'cabins') await shot(page, 'delivered');
+      await page.keyboard.press('Escape');
+      await sleep(300);
+    }
+    ok('첫 배달 업적', q.achievements.includes('firstDelivery'));
+    // 우체국으로 돌아가 엔딩
+    await page.evaluate(() => window.__game.teleport(2.6, 30.4));
+    await sleep(700);
+    await page.keyboard.press('e');
+    for (let i = 0; i < 2; i++) { await sleep(300); await page.keyboard.press('e'); }
+    await sleep(600);
+    const title = await page.evaluate(() => document.getElementById('panel-title').textContent);
+    ok('엔딩 엽서', title.includes('배달 끝'), title);
+    await shot(page, 'ending');
+    await page.keyboard.press('Escape');
+    q = await page.evaluate(() => window.__game.quest());
+    ok('배달 끝 업적', q.ended && q.achievements.includes('allDelivered'));
+    // 갈매기
+    await page.evaluate(() => window.__game.interact('seagull'));
+    await sleep(300);
+    // 끝나지 않는 잔교: 동쪽으로 달리기
+    await page.evaluate(() => { window.__game.teleport(36, 10); window.__game.setYaw(-Math.PI / 2); });
+    await sleep(600);
+    await page.keyboard.down('Shift');
+    await hold(page, 'w', 9000);
+    await page.keyboard.up('Shift');
+    const g = await game(page);
+    q = await page.evaluate(() => window.__game.quest());
+    ok('잔교를 계속 걸어도 잔교 위', g.player.x < 64 && g.player.x > 35 && Math.abs(g.player.z - 10) < 1.6, `x=${g.player.x.toFixed(1)} z=${g.player.z.toFixed(1)}`);
+    ok('갈매기·잔교 업적', q.achievements.includes('seagull') && q.achievements.includes('endlessPier'), q.achievements.join(','));
+    // 다시 방문: 답장
+    const before = q.visits;
+    await page.reload();
+    await waitReady(page);
+    await enter(page);
+    q = await page.evaluate(() => window.__game.quest());
+    ok('다시 오면 방문 횟수 +1', q.visits === before + 1, `${before} → ${q.visits}`);
+    await page.evaluate(() => window.__game.teleport(3.4, 36));
+    await sleep(700);
+    await page.keyboard.press('e');
+    await sleep(500);
+    const body = await page.evaluate(() => document.getElementById('panel-body').textContent);
+    ok('우체통에 답장', body.includes('답장'), body.slice(0, 60));
+    await shot(page, 'reply');
+    ok('오류 없음', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  },
 };
 
 await scenarios[scenario]();
